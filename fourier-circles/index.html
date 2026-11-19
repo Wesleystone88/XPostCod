@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spinning circles draw any shape</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@600&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+<style>
+  /* =====================================================================
+     THEME  --  same block as every other animation in the series.
+     ===================================================================== */
+  :root {
+    --bg:      #04070c;
+    --panel:   #08111a;
+    --line:    #12303d;
+    --accent:  #00e5ff;
+    --accent-h: 186;
+    --ink:     #d6f6ff;
+    --dim:     #5f8794;
+    --font-ui:   'Share Tech Mono', ui-monospace, Menlo, monospace;
+    --font-head: 'Orbitron', 'Share Tech Mono', sans-serif;
+  }
+
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.4 var(--font-ui);
+         display:flex; flex-direction:column; align-items:center; padding:18px; min-height:100vh; }
+  h1 { font:600 17px var(--font-head); letter-spacing:.12em; margin:6px 0 4px; text-align:center;
+       color:var(--accent); text-shadow:0 0 12px rgba(0,229,255,.55); max-width:92vw; }
+  p.sub { margin:0 0 12px; color:var(--dim); font-size:13px; letter-spacing:.06em; text-align:center; max-width:92vw; }
+
+  #hud { width:min(92vw, 460px); display:flex; justify-content:space-between; margin-bottom:8px;
+         font-size:13px; letter-spacing:.12em; color:var(--dim); text-transform:uppercase; }
+  #hud b { color:var(--accent); font-weight:normal; text-shadow:0 0 8px rgba(0,229,255,.6); }
+
+  .screen { position:relative; width:min(92vw, 460px); aspect-ratio:1; background:var(--panel);
+            border:1px solid var(--line); box-shadow:0 0 28px rgba(0,229,255,.12), inset 0 0 40px rgba(0,229,255,.05); }
+  .screen::before, .screen::after { content:''; position:absolute; width:18px; height:18px; border:2px solid var(--accent); }
+  .screen::before { top:-2px; left:-2px;  border-right:0; border-bottom:0; }
+  .screen::after  { bottom:-2px; right:-2px; border-left:0; border-top:0; }
+  canvas { width:100%; height:100%; display:block; }
+
+  #cap { min-height:44px; margin:14px 0 8px; font-size:15px; text-align:center; letter-spacing:.05em;
+         max-width:92vw; color:var(--dim); }
+  #cap b { color:var(--accent); font-weight:normal; text-shadow:0 0 10px rgba(0,229,255,.6); }
+
+  .controls { display:flex; gap:10px 14px; align-items:center; flex-wrap:wrap; justify-content:center; max-width:92vw; }
+  button { background:transparent; color:var(--accent); border:1px solid var(--accent); padding:9px 14px;
+           font:13px var(--font-ui); letter-spacing:.12em; text-transform:uppercase; cursor:pointer;
+           clip-path:polygon(8px 0,100% 0,100% calc(100% - 8px),calc(100% - 8px) 100%,0 100%,0 8px); }
+  button:hover  { background:rgba(0,229,255,.12); box-shadow:0 0 14px rgba(0,229,255,.35); }
+  button:active { transform:scale(.97); }
+  label { color:var(--dim); font-size:13px; letter-spacing:.08em; display:flex; gap:8px; align-items:center; }
+  label b { color:var(--accent); font-weight:normal; min-width:1.8em; }
+  input[type=range] { width:110px; accent-color:var(--accent); }
+</style>
+</head>
+<body>
+
+<h1>SPINNING CIRCLES DRAW ANY SHAPE</h1>
+<p class="sub">EACH CIRCLE RIDES THE EDGE OF THE ONE BEFORE IT</p>
+
+<div id="hud"><span>CIRCLES <b id="hudN">1</b></span><span>SHAPE <b id="hudS">SQUARE</b></span></div>
+<div class="screen"><canvas id="c"></canvas></div>
+<div id="cap"></div>
+
+<div class="controls">
+  <button id="play">Pause</button>
+  <button id="shape">Next shape</button>
+  <button id="auto">Auto: on</button>
+  <label>circles <input id="n" type="range" min="1" max="60" value="1"><b id="nv">1</b></label>
+  <label>speed <input id="s" type="range" min="2" max="30" value="10"><b id="sv">1.0</b></label>
+</div>
+
+<script>
+/* =====================================================================
+   THE IDEA
+   Any closed shape can be traced by a chain of spinning circles.
+   Circle 1 is big and turns slowly. Circle 2 is centred on the edge of
+   circle 1 and spins at its own speed. Circle 3 sits on the edge of
+   circle 2, and so on. The pen sits on the last circle's edge.
+
+   How do we pick the sizes and speeds? With the Fourier transform. It
+   chops the shape into "how much of each spin speed is in here".
+   We keep the biggest ones first, so a few circles give the rough
+   shape, and every extra circle sharpens the corners.
+
+   Nothing below is a library: a shape is a list of points, the
+   transform is one loop, and drawing is a sum of arrows.
+   ===================================================================== */
+
+const canvas = document.getElementById('c');
+const ctx    = canvas.getContext('2d');
+const css    = getComputedStyle(document.documentElement);
+const HUE    = +css.getPropertyValue('--accent-h') || 186;
+const LINE   = (css.getPropertyValue('--line') || '#12303d').trim();
+const hsla   = (l, a = 1) => `hsla(${HUE} 100% ${l}% / ${a})`;
+
+const M       = 512;     // points sampled along the shape
+const MAXC    = 60;      // most circles you can ask for
+const PERIOD  = 7;       // seconds for one lap at speed 1
+const AUTO_RATE = 2.2;   // circles added per second in auto mode
+
+let phase = 0;           // 0..1 around one lap
+let playing = true, autoBuild = true;
+let speed = 1.0;
+let count = 1;           // how many circles are in use (float while auto-building)
+let shapeIdx = 0;
+let terms = [];          // the sorted circles: { k: spin speed, re, im, amp }
+let outline = [];        // the target shape as [x, y] points (for the faint guide)
+
+/* ---------- 1. Shapes: each returns a point (x, y) for a position s in 0..1 ---------- */
+function polygonPoint(verts, s) {                 // walk along a polygon at constant speed
+  const n = verts.length, lens = [];
+  let total = 0;
+  for (let i = 0; i < n; i++) {
+    const a = verts[i], b = verts[(i + 1) % n];
+    lens.push(Math.hypot(b[0] - a[0], b[1] - a[1])); total += lens[i];
+  }
+  let d = s * total;
+  for (let i = 0; i < n; i++) {
+    if (d <= lens[i] || i === n - 1) {
+      const a = verts[i], b = verts[(i + 1) % n], f = lens[i] ? d / lens[i] : 0;
+      return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f];
+    }
+    d -= lens[i];
+  }
+}
+const STAR = Array.from({ length: 10 }, (_, i) => {
+  const a = -Math.PI / 2 + (i / 10) * Math.PI * 2, r = i % 2 ? 0.42 : 1;
+  return [r * Math.cos(a), r * Math.sin(a)];
+});
+const SHAPES = [
+  { name: 'square', at: s => polygonPoint([[-1, -1], [1, -1], [1, 1], [-1, 1]], s) },
+  { name: 'heart',  at: s => { const u = s * Math.PI * 2;                       // classic heart curve
+      return [16 * Math.pow(Math.sin(u), 3),
+              -(13 * Math.cos(u) - 5 * Math.cos(2 * u) - 2 * Math.cos(3 * u) - Math.cos(4 * u))]; } },
+  { name: 'star',   at: s => polygonPoint(STAR, s) },
+  { name: 'triangle', at: s => polygonPoint([[0, -1], [0.9, 0.7], [-0.9, 0.7]], s) },
+];
+
+/* ---------- 2. The Fourier transform: shape -> list of circles ---------- */
+function buildTerms() {
+  // sample the shape, centre it, and scale so its farthest point is at distance 1
+  let pts = Array.from({ length: M }, (_, m) => SHAPES[shapeIdx].at(m / M));
+  const mx = pts.reduce((a, p) => a + p[0], 0) / M, my = pts.reduce((a, p) => a + p[1], 0) / M;
+  pts = pts.map(p => [p[0] - mx, p[1] - my]);
+  const far = Math.max(...pts.map(p => Math.hypot(p[0], p[1])));
+  pts = pts.map(p => [p[0] / far, p[1] / far]);
+  outline = pts;
+
+  // For each spin speed k, ask: "how much of speed k is in this shape?"
+  //   c_k = average over the shape of  z(t) * e^(-i·2π·k·t)       (z = x + i·y)
+  terms = [];
+  for (let k = -MAXC; k <= MAXC; k++) {
+    let re = 0, im = 0;
+    for (let m = 0; m < M; m++) {
+      const ang = -2 * Math.PI * k * m / M, c = Math.cos(ang), s = Math.sin(ang);
+      re += pts[m][0] * c - pts[m][1] * s;
+      im += pts[m][0] * s + pts[m][1] * c;
+    }
+    re /= M; im /= M;
+    terms.push({ k, re, im, amp: Math.hypot(re, im) });
+  }
+  terms.sort((a, b) => b.amp - a.amp);            // biggest circles first
+  terms = terms.slice(0, MAXC);
+}
+
+/* ---------- 3. Drawing: add up the arrows ---------- */
+/* Position of the pen after using the first n circles, at lap position t. */
+function penAt(n, t) {
+  let x = 0, y = 0;
+  for (let i = 0; i < n; i++) {
+    const T = terms[i], a = 2 * Math.PI * T.k * t, c = Math.cos(a), s = Math.sin(a);
+    x += T.re * c - T.im * s;
+    y += T.re * s + T.im * c;
+  }
+  return [x, y];
+}
+
+function resize() {
+  const dpr  = window.devicePixelRatio || 1;
+  const size = canvas.getBoundingClientRect().width;
+  canvas.width = canvas.height = Math.round(size * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+
+function draw() {
+  const size = canvas.getBoundingClientRect().width;
+  const mid  = size / 2, S = size * 0.34;          // S = pixels per unit
+  const n    = Math.max(1, Math.min(MAXC, Math.floor(count)));
+  ctx.clearRect(0, 0, size, size);
+
+  // faint guide: the shape we are trying to draw
+  ctx.strokeStyle = LINE; ctx.lineWidth = 1; ctx.setLineDash([3, 5]);
+  ctx.beginPath();
+  outline.forEach((p, i) => i ? ctx.lineTo(mid + p[0] * S, mid + p[1] * S) : ctx.moveTo(mid + p[0] * S, mid + p[1] * S));
+  ctx.closePath(); ctx.stroke(); ctx.setLineDash([]);
+
+  // the full curve the current chain traces (what the circles "know" so far)
+  ctx.strokeStyle = hsla(55, 0.38); ctx.lineWidth = 1.4;
+  ctx.shadowColor = hsla(55); ctx.shadowBlur = 6;
+  ctx.beginPath();
+  for (let j = 0; j <= 360; j++) {
+    const p = penAt(n, j / 360);
+    j ? ctx.lineTo(mid + p[0] * S, mid + p[1] * S) : ctx.moveTo(mid + p[0] * S, mid + p[1] * S);
+  }
+  ctx.stroke();
+
+  // the bright comet trail just behind the pen
+  const TAIL = 0.16, STEPS = 40;
+  for (let j = 1; j <= STEPS; j++) {
+    const a = penAt(n, phase - TAIL * (1 - (j - 1) / STEPS));
+    const b = penAt(n, phase - TAIL * (1 - j / STEPS));
+    const f = j / STEPS;
+    ctx.strokeStyle = hsla(72, f); ctx.lineWidth = 1 + 3 * f; ctx.shadowBlur = 10 * f;
+    ctx.beginPath(); ctx.moveTo(mid + a[0] * S, mid + a[1] * S); ctx.lineTo(mid + b[0] * S, mid + b[1] * S); ctx.stroke();
+  }
+  ctx.shadowBlur = 0;
+
+  // the spinning circles and the arms joining their centres
+  let x = 0, y = 0;
+  for (let i = 0; i < n; i++) {
+    const T = terms[i], a = 2 * Math.PI * T.k * phase, c = Math.cos(a), s = Math.sin(a);
+    const nx = x + T.re * c - T.im * s, ny = y + T.re * s + T.im * c;
+    const r  = T.amp * S;
+    if (r > 1.2) {                                   // skip circles too tiny to see
+      ctx.strokeStyle = hsla(50, Math.min(0.55, 0.12 + r / 60)); ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.arc(mid + x * S, mid + y * S, r, 0, Math.PI * 2); ctx.stroke();
+    }
+    ctx.strokeStyle = hsla(62, 0.7); ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.moveTo(mid + x * S, mid + y * S); ctx.lineTo(mid + nx * S, mid + ny * S); ctx.stroke();
+    x = nx; y = ny;
+  }
+
+  // the pen
+  ctx.shadowColor = hsla(70); ctx.shadowBlur = 18; ctx.fillStyle = '#eafcff';
+  ctx.beginPath(); ctx.arc(mid + x * S, mid + y * S, 4.5, 0, Math.PI * 2); ctx.fill();
+  ctx.shadowBlur = 0;
+
+  document.getElementById('hudN').textContent = n;
+  document.getElementById('hudS').textContent = SHAPES[shapeIdx].name.toUpperCase();
+  document.getElementById('nv').textContent = n;
+  document.getElementById('n').value = n;
+  document.getElementById('cap').innerHTML =
+    n === 1  ? 'One circle can only draw a <b>circle</b>.'
+  : n < 6    ? `<b>${n}</b> circles: a blobby guess of the ${SHAPES[shapeIdx].name}.`
+  : n < 30   ? `<b>${n}</b> circles: corners are forming.`
+             : `<b>${n}</b> circles: now it is a ${SHAPES[shapeIdx].name}.`;
+}
+
+/* Animation loop */
+let last = performance.now();
+function tick(now) {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  if (playing) {
+    phase = (phase + dt * speed / PERIOD) % 1;
+    if (autoBuild && count < MAXC) count = Math.min(MAXC, count + dt * AUTO_RATE);
+  }
+  draw();
+  requestAnimationFrame(tick);
+}
+
+/* ---------- Controls ---------- */
+function restartBuild() { count = 1; autoBuild = true; document.getElementById('auto').textContent = 'Auto: on'; }
+document.getElementById('play').onclick = () => {
+  playing = !playing;
+  document.getElementById('play').textContent = playing ? 'Pause' : 'Play';
+};
+document.getElementById('shape').onclick = () => {
+  shapeIdx = (shapeIdx + 1) % SHAPES.length;
+  buildTerms(); restartBuild();
+};
+document.getElementById('auto').onclick = () => {
+  if (autoBuild && count >= MAXC) { restartBuild(); return; }   // finished? run the build again
+  autoBuild = !autoBuild;
+  document.getElementById('auto').textContent = autoBuild ? 'Auto: on' : 'Auto: off';
+};
+document.getElementById('n').oninput = e => {
+  count = +e.target.value; autoBuild = false;                    // grabbing the slider = manual
+  document.getElementById('auto').textContent = 'Auto: off';
+};
+document.getElementById('s').oninput = e => {
+  speed = +e.target.value / 10;
+  document.getElementById('sv').textContent = speed.toFixed(1);
+};
+
+window.addEventListener('resize', resize);
+buildTerms(); resize();
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>

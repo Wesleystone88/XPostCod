@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tusi couple: a circle draws a straight line</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@600&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+<style>
+  /* =====================================================================
+     THEME  --  same block as every other animation in the series.
+     ===================================================================== */
+  :root {
+    --bg:      #04070c;
+    --panel:   #08111a;
+    --line:    #12303d;
+    --accent:  #00e5ff;
+    --accent-h: 186;
+    --ink:     #d6f6ff;
+    --dim:     #5f8794;
+    --font-ui:   'Share Tech Mono', ui-monospace, Menlo, monospace;
+    --font-head: 'Orbitron', 'Share Tech Mono', sans-serif;
+  }
+
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.4 var(--font-ui);
+         display:flex; flex-direction:column; align-items:center; padding:18px; min-height:100vh; }
+  h1 { font:600 17px var(--font-head); letter-spacing:.12em; margin:6px 0 4px; text-align:center;
+       color:var(--accent); text-shadow:0 0 12px rgba(0,229,255,.55); max-width:92vw; }
+  p.sub { margin:0 0 12px; color:var(--dim); font-size:13px; letter-spacing:.06em; text-align:center; max-width:92vw; }
+
+  #hud { width:min(92vw, 460px); display:flex; justify-content:space-between; margin-bottom:8px;
+         font-size:13px; letter-spacing:.12em; color:var(--dim); text-transform:uppercase; }
+  #hud b { color:var(--accent); font-weight:normal; text-shadow:0 0 8px rgba(0,229,255,.6); }
+
+  .screen { position:relative; width:min(92vw, 460px); aspect-ratio:1; background:var(--panel);
+            border:1px solid var(--line); box-shadow:0 0 28px rgba(0,229,255,.12), inset 0 0 40px rgba(0,229,255,.05); }
+  .screen::before, .screen::after { content:''; position:absolute; width:18px; height:18px; border:2px solid var(--accent); }
+  .screen::before { top:-2px; left:-2px;  border-right:0; border-bottom:0; }
+  .screen::after  { bottom:-2px; right:-2px; border-left:0; border-top:0; }
+  canvas { width:100%; height:100%; display:block; }
+
+  #cap { min-height:44px; margin:14px 0 8px; font-size:15px; text-align:center; letter-spacing:.05em;
+         max-width:92vw; color:var(--dim); }
+  #cap b { color:var(--accent); font-weight:normal; text-shadow:0 0 10px rgba(0,229,255,.6); }
+
+  .controls { display:flex; gap:10px 14px; align-items:center; flex-wrap:wrap; justify-content:center; }
+  button { background:transparent; color:var(--accent); border:1px solid var(--accent); padding:9px 14px;
+           font:13px var(--font-ui); letter-spacing:.12em; text-transform:uppercase; cursor:pointer;
+           clip-path:polygon(8px 0,100% 0,100% calc(100% - 8px),calc(100% - 8px) 100%,0 100%,0 8px); }
+  button:hover  { background:rgba(0,229,255,.12); box-shadow:0 0 14px rgba(0,229,255,.35); }
+  button:active { transform:scale(.97); }
+  label { color:var(--dim); font-size:13px; letter-spacing:.08em; display:flex; gap:8px; align-items:center; }
+  label b { color:var(--accent); font-weight:normal; min-width:1.2em; }
+  input[type=range] { width:100px; accent-color:var(--accent); }
+</style>
+</head>
+<body>
+
+<h1>A ROLLING CIRCLE DRAWS A STRAIGHT LINE</h1>
+<p class="sub">THE TUSI COUPLE: A CIRCLE INSIDE A CIRCLE TWICE ITS SIZE</p>
+
+<div id="hud"><span>ANGLE <b id="hudA">0°</b></span><span>POSITION <b id="hudP">+1.00</b></span></div>
+<div class="screen"><canvas id="c"></canvas></div>
+<div id="cap"></div>
+
+<div class="controls">
+  <button id="play">Pause</button>
+  <button id="show">Hide circles</button>
+  <label>points <input id="k" type="range" min="1" max="6" value="1"><b id="kv">1</b></label>
+  <label>speed <input id="s" type="range" min="2" max="30" value="10"><b id="sv">1.0</b></label>
+</div>
+
+<script>
+/* =====================================================================
+   THE IDEA
+   Take a big circle of radius R. Roll a small circle of radius R/2
+   around the INSIDE of it, without slipping. Pick a point on the
+   small circle's edge. It does not trace a curve. It slides back and
+   forth along a perfectly straight diameter of the big circle.
+
+   Why? Let the small circle's centre sit at angle t around the big
+   circle. Because it rolls without slipping, the small circle turns
+   the opposite way by the same angle. So the point sits at angle (p - t)
+   from the small centre, and its position is the sum of two unit-ish
+   arrows:
+        P = (R/2)·[cos t, sin t]  +  (R/2)·[cos(p - t), sin(p - t)]
+   Two arrows of equal length, turning in opposite directions, always add
+   up to an arrow that points along ONE fixed direction (angle p/2):
+        P = R · cos(t - p/2) · [cos(p/2), sin(p/2)]
+   That's a point moving back and forth on a line. Done.
+   ===================================================================== */
+
+const canvas = document.getElementById('c');
+const ctx    = canvas.getContext('2d');
+const css    = getComputedStyle(document.documentElement);
+const HUE    = +css.getPropertyValue('--accent-h') || 186;
+const LINE   = (css.getPropertyValue('--line') || '#12303d').trim();
+
+let t        = 0;      // the angle of the small circle's centre around the big circle
+let playing  = true;
+let circles  = true;   // show the circles, or only the points ("the illusion")
+let K        = 1;      // how many points on the small circle
+let speed    = 1.0;    // radians per second
+const TRAIL  = 46;     // how many past positions to remember per point
+let trails   = [];     // trails[j] = recent positions of point j
+
+const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+const hsla  = (l, a = 1) => `hsla(${HUE} 100% ${l}% / ${a})`;
+
+function resize() {
+  const dpr  = window.devicePixelRatio || 1;
+  const size = canvas.getBoundingClientRect().width;
+  canvas.width = canvas.height = Math.round(size * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+
+function resetTrails() { trails = Array.from({ length: K }, () => []); }
+
+/* Where is point j right now? (phase p spreads the points evenly round the small circle) */
+function pointPos(j, R) {
+  const p  = (j / K) * Math.PI * 2;                     // this point's starting phase
+  const a  = p - t;                                      // it spins the OPPOSITE way to t
+  const cx = (R / 2) * Math.cos(t), cy = (R / 2) * Math.sin(t);       // small circle centre
+  return { p, cx, cy, x: cx + (R / 2) * Math.cos(a), y: cy + (R / 2) * Math.sin(a) };
+}
+
+function draw() {
+  const size = canvas.getBoundingClientRect().width;
+  const mid  = size / 2;
+  const R    = size * 0.40;                              // big circle radius in pixels
+  ctx.clearRect(0, 0, size, size);
+
+  // faint crosshair
+  ctx.strokeStyle = LINE; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(mid - R * 1.15, mid); ctx.lineTo(mid + R * 1.15, mid);
+  ctx.moveTo(mid, mid - R * 1.15); ctx.lineTo(mid, mid + R * 1.15); ctx.stroke();
+
+  // ghost lines: the straight path each point is destined to follow
+  for (let j = 0; j < K; j++) {
+    const ang = ((j / K) * Math.PI * 2) / 2;            // line direction = p / 2
+    ctx.strokeStyle = hsla(50, 0.16); ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(mid - R * Math.cos(ang), mid - R * Math.sin(ang));
+    ctx.lineTo(mid + R * Math.cos(ang), mid + R * Math.sin(ang));
+    ctx.stroke();
+  }
+
+  const pts = [];
+  for (let j = 0; j < K; j++) pts.push(pointPos(j, R));
+
+  if (circles) {
+    // the big circle
+    ctx.shadowColor = hsla(55); ctx.shadowBlur = 12;
+    ctx.strokeStyle = hsla(45, 0.9); ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.arc(mid, mid, R, 0, Math.PI * 2); ctx.stroke();
+
+    // the small circle rolling inside it
+    const c = pts[0];
+    ctx.strokeStyle = hsla(62); ctx.fillStyle = hsla(62, 0.06); ctx.lineWidth = 1.8;
+    ctx.beginPath(); ctx.arc(mid + c.cx, mid + c.cy, R / 2, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+
+    // the contact point where the small circle touches the big one (it rolls, it doesn't slip)
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = '#d6f6ff';
+    ctx.beginPath(); ctx.arc(mid + R * Math.cos(t), mid + R * Math.sin(t), 3, 0, Math.PI * 2); ctx.fill();
+
+    // spokes from the small centre out to each point
+    ctx.strokeStyle = hsla(60, 0.45); ctx.lineWidth = 1;
+    for (const q of pts) {
+      ctx.beginPath(); ctx.moveTo(mid + q.cx, mid + q.cy); ctx.lineTo(mid + q.x, mid + q.y); ctx.stroke();
+    }
+    ctx.fillStyle = hsla(62);
+    ctx.beginPath(); ctx.arc(mid + c.cx, mid + c.cy, 2.5, 0, Math.PI * 2); ctx.fill();
+  }
+
+  // trails + glowing points
+  for (let j = 0; j < K; j++) {
+    const q = pts[j], tr = trails[j];
+    for (let k = 1; k < tr.length; k++) {
+      const a = k / tr.length;                           // newer = brighter
+      ctx.strokeStyle = hsla(70, a * 0.9); ctx.lineWidth = 1 + 2.5 * a;
+      ctx.shadowColor = hsla(65); ctx.shadowBlur = 8 * a;
+      ctx.beginPath(); ctx.moveTo(mid + tr[k - 1].x, mid + tr[k - 1].y); ctx.lineTo(mid + tr[k].x, mid + tr[k].y); ctx.stroke();
+    }
+    ctx.shadowColor = hsla(70); ctx.shadowBlur = 18;
+    ctx.fillStyle = '#eafcff';
+    ctx.beginPath(); ctx.arc(mid + q.x, mid + q.y, 4.5, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.shadowBlur = 0;
+
+  // read-outs
+  const deg = ((t * 180 / Math.PI) % 360 + 360) % 360;
+  document.getElementById('hudA').textContent = `${deg.toFixed(0)}°`;
+  const pos = Math.cos(t);                               // point 0 sits at R·cos(t) along its line
+  document.getElementById('hudP').textContent = (pos >= 0 ? '+' : '−') + Math.abs(pos).toFixed(2);
+
+  document.getElementById('cap').innerHTML = circles
+    ? (K === 1 ? 'The point rides a <b>circle</b>, yet it travels in a <b>straight line</b>.'
+               : `<b>${K}</b> points, <b>${K}</b> straight lines. Each one is a different diameter.`)
+    : 'Hide the circles and all you see is points sliding on <b>straight lines</b>.';
+}
+
+/* Animation loop */
+let last = performance.now();
+function tick(now) {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  if (playing) {
+    t += dt * speed;
+    const R = canvas.getBoundingClientRect().width * 0.40;
+    for (let j = 0; j < K; j++) {
+      const q = pointPos(j, R);
+      trails[j].push({ x: q.x, y: q.y });
+      if (trails[j].length > TRAIL) trails[j].shift();
+    }
+  }
+  draw();
+  requestAnimationFrame(tick);
+}
+
+/* ---------- Controls ---------- */
+document.getElementById('play').onclick = () => {
+  playing = !playing;
+  document.getElementById('play').textContent = playing ? 'Pause' : 'Play';
+};
+document.getElementById('show').onclick = () => {
+  circles = !circles;
+  document.getElementById('show').textContent = circles ? 'Hide circles' : 'Show circles';
+};
+document.getElementById('k').oninput = e => {
+  K = +e.target.value;
+  document.getElementById('kv').textContent = K;
+  resetTrails();
+};
+document.getElementById('s').oninput = e => {
+  speed = +e.target.value / 10;
+  document.getElementById('sv').textContent = speed.toFixed(1);
+};
+
+window.addEventListener('resize', resize);
+resize(); resetTrails();
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>

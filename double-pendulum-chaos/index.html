@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Two pendulums, one tiny difference</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@600&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+<style>
+  /* =====================================================================
+     THEME  --  same block as every other animation in the series.
+     Change the colours here and everything updates.
+     ===================================================================== */
+  :root {
+    --bg:      #04070c;
+    --panel:   #08111a;
+    --line:    #12303d;
+    --accent:  #00e5ff;
+    --accent-h: 186;
+    --ink:     #d6f6ff;
+    --dim:     #5f8794;
+    --font-ui:   'Share Tech Mono', ui-monospace, Menlo, monospace;
+    --font-head: 'Orbitron', 'Share Tech Mono', sans-serif;
+  }
+
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.4 var(--font-ui);
+         display:flex; flex-direction:column; align-items:center; padding:18px; min-height:100vh; }
+  h1 { font:600 17px var(--font-head); letter-spacing:.12em; margin:6px 0 4px; text-align:center;
+       color:var(--accent); text-shadow:0 0 12px rgba(0,229,255,.55); max-width:92vw; }
+  p.sub { margin:0 0 12px; color:var(--dim); font-size:13px; letter-spacing:.06em; text-align:center; max-width:92vw; }
+
+  #hud { width:min(92vw, 460px); display:flex; justify-content:space-between; margin-bottom:8px;
+         font-size:13px; letter-spacing:.12em; color:var(--dim); }
+  #hud b { color:var(--accent); font-weight:normal; text-shadow:0 0 8px rgba(0,229,255,.6); }
+
+  .screen { position:relative; width:min(92vw, 460px); aspect-ratio:1; background:var(--panel);
+            border:1px solid var(--line); box-shadow:0 0 28px rgba(0,229,255,.12), inset 0 0 40px rgba(0,229,255,.05); }
+  .screen::before, .screen::after { content:''; position:absolute; width:18px; height:18px; border:2px solid var(--accent); }
+  .screen::before { top:-2px; left:-2px;  border-right:0; border-bottom:0; }
+  .screen::after  { bottom:-2px; right:-2px; border-left:0; border-top:0; }
+  canvas { width:100%; height:100%; display:block; }
+
+  #cap { min-height:46px; margin:14px 0 8px; font-size:15px; text-align:center; letter-spacing:.05em;
+         max-width:92vw; color:var(--dim); }
+  #cap b { color:var(--accent); font-weight:normal; text-shadow:0 0 10px rgba(0,229,255,.6); }
+
+  .controls { display:flex; gap:10px 14px; align-items:center; flex-wrap:wrap; justify-content:center; max-width:92vw; }
+  button { background:transparent; color:var(--accent); border:1px solid var(--accent); padding:9px 14px;
+           font:13px var(--font-ui); letter-spacing:.12em; text-transform:uppercase; cursor:pointer;
+           clip-path:polygon(8px 0,100% 0,100% calc(100% - 8px),calc(100% - 8px) 100%,0 100%,0 8px); }
+  button:hover  { background:rgba(0,229,255,.12); box-shadow:0 0 14px rgba(0,229,255,.35); }
+  button:active { transform:scale(.97); }
+  label { color:var(--dim); font-size:13px; letter-spacing:.08em; display:flex; gap:8px; align-items:center; }
+  label b { color:var(--accent); font-weight:normal; min-width:1.8em; }
+  input[type=range] { width:100px; accent-color:var(--accent); }
+</style>
+</head>
+<body>
+
+<h1>A TINY DIFFERENCE GROWS</h1>
+<p class="sub">TWO DOUBLE PENDULUMS. THE SECOND STARTS 0.001 RADIANS OFF.</p>
+
+<div id="hud"><span>TIME <b id="hudA"></b></span><span>TIP GAP <b id="hudB"></b></span></div>
+<div class="screen"><canvas id="c"></canvas></div>
+<div id="cap"></div>
+
+<div class="controls">
+  <button id="play">Pause</button>
+  <button id="restart">Restart</button>
+
+</div>
+
+<script>
+/* =====================================================================
+   THE IDEA
+   A double pendulum is a pendulum hanging off a pendulum. Two copies start
+   almost the same: one is nudged by 0.001 radians (about 0.06 degrees).
+   At first they swing together. Then the gap multiplies, again and again,
+   until the two are doing completely different things. That is chaos:
+   tiny differences grow, so long-term prediction is impossible.
+   The physics here is the real equations, stepped with RK4.
+   ===================================================================== */
+
+/* ---------------------------------------------------------------------
+   BOILERPLATE (same in every animation): canvas, colours, drawing helpers,
+   and a clock `T` that counts seconds. You can skip to THE ANIMATION below.
+   --------------------------------------------------------------------- */
+const canvas = document.getElementById('c');
+const ctx    = canvas.getContext('2d');
+const css    = getComputedStyle(document.documentElement);
+const HUE    = +css.getPropertyValue('--accent-h') || 186;
+const LINE   = (css.getPropertyValue('--line') || '#12303d').trim();
+const FONT   = (css.getPropertyValue('--font-ui') || 'monospace').trim();
+const TAU    = Math.PI * 2;
+const hsla   = (l, a = 1) => `hsla(${HUE} 100% ${l}% / ${a})`;   // one hue, any brightness
+const clamp  = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+const lerp   = (a, b, t) => a + (b - a) * t;
+const ease   = t => t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;   // smooth in-out
+
+const DURATION = 16;   // seconds in one loop
+const HOLD     = 0;       // extra seconds to rest at the end before looping
+let T = 0, playing = true;       // T = seconds since the loop started
+
+const seg   = (a, b) => ease(clamp((T - a) / (b - a)));    // eased 0..1 progress between seconds a and b
+const lin   = (a, b) => clamp((T - a) / (b - a));           // same, but not eased
+/* swing(): 0 -> 1 -> 0 over one DURATION, resting a little at each end. */
+function swing(hold = 0.15) {
+  const m = (T % DURATION) / DURATION, w = m < .5 ? m * 2 : 2 - m * 2;
+  return ease(clamp((w - hold) / (1 - 2 * hold)));
+}
+
+const hudA = document.getElementById('hudA'), hudB = document.getElementById('hudB'), capEl = document.getElementById('cap');
+const setHud = (a, b) => { hudA.textContent = a; hudB.textContent = b; };
+const setCap = html => { if (capEl._h !== html) { capEl.innerHTML = html; capEl._h = html; } };
+
+function glow(l, blur = 10) { ctx.shadowColor = hsla(l); ctx.shadowBlur = blur; }
+function path(pts) { ctx.beginPath(); pts.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])); ctx.closePath(); }
+/* neon(): fill + glowing outline of the current path. */
+function neon(l, fill = .2, w = 1.5, blur = 10) {
+  ctx.fillStyle = hsla(l, fill); ctx.strokeStyle = hsla(l); ctx.lineWidth = w;
+  glow(l, blur); ctx.fill(); ctx.stroke(); ctx.shadowBlur = 0;
+}
+function line(x1, y1, x2, y2, l = 60, a = 1, w = 1.5, blur = 6) {
+  ctx.strokeStyle = hsla(l, a); ctx.lineWidth = w; glow(l, blur);
+  ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); ctx.shadowBlur = 0;
+}
+function dot(x, y, r = 4.5, l = 92) {
+  glow(70, 16); ctx.fillStyle = hsla(l); ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fill(); ctx.shadowBlur = 0;
+}
+function label(txt, x, y, size = 14, a = 1, l = 90) {
+  ctx.globalAlpha = a; ctx.fillStyle = hsla(l); ctx.font = `${size}px ${FONT}`;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(txt, x, y); ctx.globalAlpha = 1;
+}
+
+/* Sliders: bind('id', fn, fmt) calls fn(value) now and whenever the slider moves, then restarts the loop. */
+function restart() { T = 0; }
+function bind(id, fn, fmt = String) {
+  const el = document.getElementById(id), out = document.getElementById(id + 'v');
+  const f = () => { out.textContent = fmt(+el.value); fn(+el.value); };
+  el.oninput = () => { f(); restart(); };
+  f();
+}
+
+/* ---------------------------------------------------------------------
+   THE ANIMATION
+   --------------------------------------------------------------------- */
+const G = 9.81, L1 = 1, L2 = 1, M1 = 1, M2 = 1;
+function acc(s) {
+  const [a, b, w1, w2] = s, d = a - b, den = 2 * M1 + M2 - M2 * Math.cos(2 * d);
+  const a1 = (-G * (2 * M1 + M2) * Math.sin(a) - M2 * G * Math.sin(a - 2 * b) - 2 * Math.sin(d) * M2 * (w2 * w2 * L2 + w1 * w1 * L1 * Math.cos(d))) / (L1 * den);
+  const a2 = (2 * Math.sin(d) * (w1 * w1 * L1 * (M1 + M2) + G * (M1 + M2) * Math.cos(a) + w2 * w2 * L2 * M2 * Math.cos(d))) / (L2 * den);
+  return [w1, w2, a1, a2];
+}
+function rk4(s, h) {
+  const k1 = acc(s), k2 = acc(s.map((v, i) => v + h / 2 * k1[i])), k3 = acc(s.map((v, i) => v + h / 2 * k2[i])), k4 = acc(s.map((v, i) => v + h * k3[i]));
+  return s.map((v, i) => v + h / 6 * (k1[i] + 2 * k2[i] + 2 * k3[i] + k4[i]));
+}
+const FR = 60, TOT = 17, RUN = [[2.2, 2.6, 0, 0], [2.201, 2.6, 0, 0]].map(s0 => {
+  const out = [s0]; let s = s0; for (let f = 1; f < TOT * FR; f++) { for (let i = 0; i < 10; i++) s = rk4(s, 1 / FR / 10); out.push(s); } return out; });
+const tip = s => [L1 * Math.sin(s[0]) + L2 * Math.sin(s[1]), L1 * Math.cos(s[0]) + L2 * Math.cos(s[1])];
+let ONSET = TOT * FR; for (let k = 0; k < TOT * FR; k++) { const a = tip(RUN[0][k]), b = tip(RUN[1][k]); if (Math.hypot(a[0] - b[0], a[1] - b[1]) > 0.3) { ONSET = k; break; } }
+function draw(S) {
+  const f = Math.min(Math.floor(T * FR), TOT * FR - 1), px = S / 2, py = S * 0.4, sc = S * 0.21;
+  RUN.forEach((run, r) => {
+    const col = r ? 45 : 88;
+    ctx.beginPath();
+    for (let k = Math.max(0, f - 150); k <= f; k++) { const t = tip(run[k]), x = px + t[0] * sc, y = py + t[1] * sc; k === Math.max(0, f - 150) ? ctx.moveTo(x, y) : ctx.lineTo(x, y); }
+    ctx.strokeStyle = hsla(col, .6); ctx.lineWidth = 1.6; glow(col, 6); ctx.stroke(); ctx.shadowBlur = 0;
+    const s = run[f], x1 = px + L1 * Math.sin(s[0]) * sc, y1 = py + L1 * Math.cos(s[0]) * sc, t = tip(s);
+    line(px, py, x1, y1, col, 1, 2, 6); line(x1, y1, px + t[0] * sc, py + t[1] * sc, col, 1, 2, 6);
+    dot(x1, y1, 5, col); dot(px + t[0] * sc, py + t[1] * sc, 6, col);
+  });
+  dot(px, py, 3, 60);
+  const a = tip(RUN[0][f]), b = tip(RUN[1][f]), gap = Math.hypot(a[0] - b[0], a[1] - b[1]);
+  setHud(T.toFixed(1) + ' s', gap.toFixed(3));
+  setCap(f < ONSET * .45 ? 'Two double pendulums, started <b>almost</b> the same. They swing together.'
+       : f < ONSET ? 'The tiny gap <b>doubles</b> and doubles...'
+       : 'Now they are doing <b>completely different</b> things. That is chaos.');
+}
+
+/* ---------------------------------------------------------------------
+   LOOP + BUTTONS (same in every animation)
+   --------------------------------------------------------------------- */
+let SZ = 460;
+function resize() {
+  const dpr = window.devicePixelRatio || 1;
+  SZ = canvas.getBoundingClientRect().width;
+  canvas.width = canvas.height = Math.round(SZ * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  if (playing) { T += dt; if (T > DURATION + HOLD) T = 0; }
+  ctx.clearRect(0, 0, SZ, SZ);
+  draw(SZ);
+  ctx.shadowBlur = 0; ctx.globalAlpha = 1;
+  requestAnimationFrame(frame);
+}
+document.getElementById('play').onclick = () => {
+  playing = !playing;
+  document.getElementById('play').textContent = playing ? 'Pause' : 'Play';
+};
+document.getElementById('restart').onclick = () => { restart(); if (!playing) document.getElementById('play').click(); };
+
+// Handy for screenshots: open index.html#t=3.5 to freeze the animation at 3.5 seconds.
+const hashT = location.hash.match(/t=([\d.]+)/);
+if (hashT) { T = +hashT[1]; playing = false; document.getElementById('play').textContent = 'Play'; }
+
+window.addEventListener('resize', resize);
+resize();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

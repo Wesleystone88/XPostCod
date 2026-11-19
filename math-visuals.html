@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Math you can watch — three experiments</title>
+<style>
+:root{color-scheme:dark;--bg:#04070c;--panel:#08111a;--line:#12303d;--accent:#00e5ff;--ink:#d6f6ff;--dim:#82a8b5}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 ui-monospace,Consolas,monospace;display:flex;align-items:center;flex-direction:column;padding:20px}h1{font-size:19px;letter-spacing:.12em;color:var(--accent);text-align:center}nav,.controls{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;margin:12px 0}button,select{background:var(--panel);border:1px solid var(--line);color:var(--ink);padding:10px;font:inherit;cursor:pointer}button.active,button:hover{border-color:var(--accent);color:var(--accent)}.screen{width:min(92vw,650px);border:1px solid var(--accent);box-shadow:0 0 28px #00e5ff18;background:var(--panel)}canvas{display:block;width:100%;aspect-ratio:1}p{max-width:650px;text-align:center;margin:8px 0}#rule{color:var(--dim);min-height:48px}#readout{color:var(--accent)}label{display:flex;gap:8px;align-items:center;flex-wrap:wrap}input{accent-color:var(--accent);width:180px}#caption{min-height:48px}body.clean nav,body.clean .controls,body.clean footer{display:none}footer{font-size:12px;color:var(--dim);margin:12px;text-align:center}
+</style>
+<h1>MATH YOU CAN WATCH</h1>
+<nav aria-label="Choose experiment"><button data-mode="circle" class="active">Times-table circles</button><button data-mode="seeds">Phyllotaxis</button><button data-mode="pascal">Pascal's triangle</button></nav>
+<div id="pascalViews" hidden class="controls"><button id="pattern" class="active">Odd / even pattern</button> <button id="pi">Triangle → π</button></div>
+<p id="rule"></p><p id="readout"></p><div class="screen"><canvas id="c" aria-label="Animated mathematical construction"></canvas></div><p id="caption"></p>
+<div class="controls"><button id="play">Pause</button><button id="reset">Restart</button><button id="auto">Auto: on</button><label><span id="label"></span><input id="value" type="range"><output id="val"></output></label><button id="clean">Recording view</button></div>
+<footer>Space: pause · Escape: restore controls · Each picture follows the rule above.</footer>
+<script>
+'use strict';
+const $=id=>document.getElementById(id),canvas=$('c'),ctx=canvas.getContext('2d'),TAU=2*Math.PI;
+let pascalPi=true;
+let mode='circle',playing=true,auto=true,time=0,amount=2,seedCount=0,rows=0,last=performance.now();
+const configs={circle:{label:'Multiplier',min:0,max:12,step:.001,value:2,rule:'Place 240 dots around a circle. Connect dot n to multiplier × n, wrapping around the circle.'},seeds:{label:'Turn angle',min:130,max:145,step:.001,value:137.508,rule:'Add one dot at a time: angle = n × turn angle; distance from center = 8√n. Equal increments of n give equal increments of squared radius.'},pascal:{label:'Divisor',min:2,max:7,step:1,value:2,rule:'Start with 1. Each entry is the sum of the two above it. Light an entry when it is not divisible by the selected divisor.'}};
+let triangle=[[1n]];for(let r=1;r<96;r++){let prev=triangle[r-1],next=[1n];for(let j=1;j<r;j++)next.push(prev[j-1]+prev[j]);next.push(1n);triangle.push(next)}
+function setup(){$('pascalViews').hidden=mode!=='pascal';const c=configs[mode];amount=c.value;time=seedCount=rows=0;Object.assign($('value'),{min:c.min,max:c.max,step:c.step,value:c.value});$('label').textContent=c.label;$('rule').textContent=c.rule;document.querySelectorAll('[data-mode]').forEach(b=>b.classList.toggle('active',b.dataset.mode===mode));update();syncPascal()}
+function syncPascal(){const pi=mode==='pascal'&&pascalPi;$('pattern').classList.toggle('active',!pascalPi);$('pi').classList.toggle('active',pascalPi);$('value').parentElement.hidden=false;$('auto').hidden=pi;if(pi)$('rule').textContent='One growing triangle, two patterns: odd/even entries reveal the fractal while even-row centers feed an estimate of π.';}
+function update(){$('val').textContent=mode==='pascal'?amount:amount.toFixed(3);$('value').value=amount;$('auto').textContent='Auto: '+(auto?'on':'off')}
+function resize(){let s=canvas.clientWidth,dpr=Math.min(devicePixelRatio||1,2);canvas.width=Math.round(s*dpr);canvas.height=Math.round(s*dpr);ctx.setTransform(dpr,0,0,dpr,0,0)}
+function dot(x,y,r,color){ctx.fillStyle=color;ctx.beginPath();ctx.arc(x,y,r,0,TAU);ctx.fill()}
+function draw(){let s=canvas.clientWidth,m=s/2;ctx.clearRect(0,0,s,s);ctx.lineWidth=1;
+if(mode==='circle'){let R=s*.43,N=240;ctx.strokeStyle='#24505e';ctx.beginPath();ctx.arc(m,m,R,0,TAU);ctx.stroke();for(let n=0;n<N;n++){let a=TAU*n/N-Math.PI/2,b=TAU*((amount*n)%N)/N-Math.PI/2;ctx.strokeStyle=`hsla(${180+60*n/N},100%,65%,.24)`;ctx.beginPath();ctx.moveTo(m+R*Math.cos(a),m+R*Math.sin(a));ctx.lineTo(m+R*Math.cos(b),m+R*Math.sin(b));ctx.stroke();dot(m+R*Math.cos(a),m+R*Math.sin(a),1.5,'#a0efff')}$('readout').textContent=`240 DOTS · MULTIPLIER ${amount.toFixed(3)}`;$('caption').textContent='At ×2 a cardioid-shaped envelope appears. At ×3, two lobes appear. Fractional multipliers interpolate the target angle.'}
+else if(mode==='seeds'){let count=Math.min(1400,Math.floor(seedCount)),scale=s*.455/Math.sqrt(1400);for(let n=0;n<count;n++){let a=n*amount*Math.PI/180,r=scale*Math.sqrt(n);dot(m+r*Math.cos(a),m+r*Math.sin(a),Math.max(1.5,scale*.58),`hsl(${178+45*n/1400} 95% ${48+25*n/1400}%)`)}$('readout').textContent=`${count} DOTS · TURN ${amount.toFixed(3)}°`;$('caption').textContent='Compare 137.508° (near the golden angle) with 135° or 144°. Small angle changes reorganize the whole arrangement.'}
+else if(pascalPi){piView(time);$('readout').textContent='PASCAL’S TRIANGLE → π';$('caption').textContent='Cyan entries reveal the remainder pattern. Gold rings track the same triangle’s central entries as they feed the π estimate.';}
+else{let count=Math.min(96,Math.floor(rows)),step=s*.92/96,dy=step*Math.sqrt(3)/2,top=(s-dy*95)/2;for(let r=0;r<count;r++)for(let j=0;j<=r;j++){let rem=Number(triangle[r][j]%BigInt(amount)),x=m+(j-r/2)*step,y=top+r*dy;dot(x,y,step*.40,rem?`hsl(${180+rem*15} 100% 65%)`:'#14303b');if(count<=12){ctx.fillStyle='#d6f6ff';ctx.font='11px monospace';ctx.textAlign='center';ctx.fillText(String(triangle[r][j]),x,y-6)}}$('readout').textContent=`${count} ROWS · REMAINDERS MOD ${amount}`;$('caption').textContent=amount===2?'Odd entries glow; even entries fade. The Sierpiński triangle pattern emerges.':'Colors show nonzero remainders; divisible entries fade. Compare prime divisors with composite divisors.'}
+}
+function tick(now){let dt=Math.min((now-last)/1000,.05);last=now;if(playing){time+=dt;seedCount+=dt*150;rows+=dt*8;if(auto&&mode==='circle')amount=.5+(time*.20)%11.5;if(auto&&mode==='seeds'&&time>11)amount=137.508+2.4*Math.sin((time-11)*.17);update()}draw();requestAnimationFrame(tick)}
+
+const piView=(()=>{const cyan='#00e5ff',gold='#ffcf75';let elapsed=0;// Exact central coefficients and stable estimates. q_n = C(2n,n)/4^n.
+const centers=[1n],estimates=[0];let q=1;
+for(let n=1;n<=1200;n++){centers[n]=centers[n-1]*BigInt(2*(2*n-1))/BigInt(n);q*=(2*n-1)/(2*n);estimates[n]=1/(n*q*q)}
+const triangle=[[1n]];for(let r=1;r<96;r++)triangle.push(Array.from({length:r+1},(_,j)=>(triangle[r-1][j-1]||0n)+(triangle[r-1][j]||0n)));
+function text(t,x,y,size=15,color='#d6f6ff',align='center'){ctx.font=`${size}px Consolas,monospace`;ctx.textAlign=align;ctx.fillStyle=color;ctx.fillText(t,x,y)}
+function line(x,y,X,Y,color,width=1){ctx.strokeStyle=color;ctx.lineWidth=width;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(X,Y);ctx.stroke()}
+function dot(x,y,r,color){ctx.fillStyle=color;ctx.beginPath();ctx.arc(x,y,r,0,TAU);ctx.fill()}
+function current(){if(elapsed<12)return Math.min(6,1+Math.floor(elapsed/2));return Math.min(1200,Math.floor(6*Math.exp((elapsed-12)*.22)))}
+function draw(){ctx.clearRect(0,0,760,760);const n=current(),active=Math.min(6,n),phase=elapsed%2/2;ctx.shadowBlur=0;
+text('ONE TRIANGLE · TWO UNFOLDING PATTERNS',380,32,14,cyan);text('Cyan: nonzero remainders · Gold rings: centers feeding π',380,55,12,'#82a8b5');
+// A readable triangle stays visible while deeper even rows are sampled.
+const shown=Math.min(95,Math.max(1,2*n));const sx=Math.min(48,610/shown),sy=Math.min(17,215/shown);for(let r=0;r<=shown;r++)for(let j=0;j<=r;j++){let x=380+(j-r/2)*sx,y=82+r*sy,center=r%2===0&&j===r/2&&r>0,k=r/2,on=center&&k<=n; if(r>0&&r<=active*2){if(shown<18){line(x-sx/2,y-sy,x,y,'#15303b');line(x+sx/2,y-sy,x,y,'#15303b')}}if(on){ctx.shadowColor=gold;ctx.shadowBlur=k===active?15:5;dot(x,y-4,Math.min(sx*.43,k===active?17:12),'#493921');ctx.shadowBlur=0}const lit=triangle[r][j]%BigInt(amount)!==0n;dot(x,y-4,Math.min(sx*.32,lit?7:4),lit?'#00e5ff99':'#14242d');if(shown<18)text(String(triangle[r][j]),x,y,center?13:10,lit?'#9df7ff':'#46606c')}
+// The bottom of the triangle feeds the formula below it with one short connector.
+line(380,82+shown*sy+2,380,311,'#ffcf75',1.5);
+text('CENTRE OF ROW 2n  =  C(2n, n)',380,326,12,gold);
+const c=centers[n].toString(),display=c.length>22?c.slice(0,6)+'…'+c.slice(-6)+` (${c.length} digits)`:c;
+text(`n = ${n}     C = ${display}`,380,352,16,gold);
+text('16ⁿ / (n × C²)',380,398,25,'#b8f5ff');text('ESTIMATE OF π',380,428,11,'#82a8b5');
+ctx.shadowColor=cyan;ctx.shadowBlur=20;text(estimates[n].toFixed(8),380,472,42,cyan);ctx.shadowBlur=0;
+text(n<7?'centres of rows 2, 4, 6…:  2 → 6 → 20 → 70 → 252 → 924':`Row ${2*n}: estimate is ${(estimates[n]-Math.PI).toFixed(7)} above π`,380,502,12,'#91adba');
+// Error graph, both axes logarithmic: how far the estimate is above π. It falls along a straight line, error ≈ π/(4n).
+const left=84,right=690,top=548,bottom=684,lo=-3.4;
+const xAt=k=>left+Math.log(k)/Math.log(1200)*(right-left),yAt=e=>bottom-(Math.log10(e)-lo)/(-lo)*(bottom-top);
+text('ERROR  (ESTIMATE − π)',left,top-14,11,'#82a8b5','left');
+for(const e of [1,.1,.01,.001]){line(left,yAt(e),right,yAt(e),'#17333f');text(String(e),left-8,yAt(e)+4,11,'#82a8b5','right')}
+line(left,top,left,bottom,'#31505e');line(left,bottom,right,bottom,'#31505e');
+for(const k of [1,10,100,1200]){line(xAt(k),bottom,xAt(k),bottom+5,'#31505e');text(String(k),xAt(k),bottom+19,11,'#82a8b5')}
+text('n   (log scale)',380,bottom+38,12,'#82a8b5');
+ctx.setLineDash([5,6]);ctx.beginPath();for(let k=1;k<=1200;k+=1){k===1?ctx.moveTo(xAt(k),yAt(Math.PI/(4*k))):ctx.lineTo(xAt(k),yAt(Math.PI/(4*k)))}ctx.strokeStyle='#ffcf7599';ctx.lineWidth=1.5;ctx.stroke();ctx.setLineDash([]);
+text('dashed: error ≈ π / 4n',right,top+16,11,gold,'right');
+ctx.beginPath();for(let k=1;k<=n;k++){let x=xAt(k),y=yAt(estimates[k]-Math.PI);k===1?ctx.moveTo(x,y):ctx.lineTo(x,y)}ctx.strokeStyle=cyan;ctx.lineWidth=2.5;ctx.shadowColor=cyan;ctx.shadowBlur=9;ctx.stroke();dot(xAt(n),yAt(estimates[n]-Math.PI),5,'#efffff');ctx.shadowBlur=0;
+}
+
+return t=>{elapsed=t%44;ctx.save();ctx.scale(canvas.clientWidth/760,canvas.clientWidth/760);draw();ctx.restore()};})();
+
+$('pattern').onclick=()=>{pascalPi=false;syncPascal()};$('pi').onclick=()=>{pascalPi=true;syncPascal()};
+document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>{mode=b.dataset.mode;setup()});$('value').oninput=e=>{amount=Number(e.target.value);auto=false;update()};$('auto').onclick=()=>{auto=!auto;update()};function pause(){playing=!playing;$('play').textContent=playing?'Pause':'Play'}$('play').onclick=pause;$('reset').onclick=setup;$('clean').onclick=()=>document.body.classList.add('clean');document.addEventListener('keydown',e=>{if(e.code==='Escape')document.body.classList.remove('clean');if(e.code==='Space'&&e.target.tagName!=='INPUT'&&e.target.tagName!=='BUTTON'){e.preventDefault();pause()}});window.addEventListener('resize',resize);setup();resize();requestAnimationFrame(tick);
+</script></html>

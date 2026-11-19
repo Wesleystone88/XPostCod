@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Difference of squares by cut and turn</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@600&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+<style>
+  /* =====================================================================
+     THEME  --  same block as every other animation in the series.
+     Change the colours here and everything updates.
+     ===================================================================== */
+  :root {
+    --bg:      #04070c;
+    --panel:   #08111a;
+    --line:    #12303d;
+    --accent:  #00e5ff;
+    --accent-h: 186;
+    --ink:     #d6f6ff;
+    --dim:     #5f8794;
+    --font-ui:   'Share Tech Mono', ui-monospace, Menlo, monospace;
+    --font-head: 'Orbitron', 'Share Tech Mono', sans-serif;
+  }
+
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.4 var(--font-ui);
+         display:flex; flex-direction:column; align-items:center; padding:18px; min-height:100vh; }
+  h1 { font:600 17px var(--font-head); letter-spacing:.12em; margin:6px 0 4px; text-align:center;
+       color:var(--accent); text-shadow:0 0 12px rgba(0,229,255,.55); max-width:92vw; }
+  p.sub { margin:0 0 12px; color:var(--dim); font-size:13px; letter-spacing:.06em; text-align:center; max-width:92vw; }
+
+  #hud { width:min(92vw, 460px); display:flex; justify-content:space-between; margin-bottom:8px;
+         font-size:13px; letter-spacing:.12em; color:var(--dim); }
+  #hud b { color:var(--accent); font-weight:normal; text-shadow:0 0 8px rgba(0,229,255,.6); }
+
+  .screen { position:relative; width:min(92vw, 460px); aspect-ratio:1; background:var(--panel);
+            border:1px solid var(--line); box-shadow:0 0 28px rgba(0,229,255,.12), inset 0 0 40px rgba(0,229,255,.05); }
+  .screen::before, .screen::after { content:''; position:absolute; width:18px; height:18px; border:2px solid var(--accent); }
+  .screen::before { top:-2px; left:-2px;  border-right:0; border-bottom:0; }
+  .screen::after  { bottom:-2px; right:-2px; border-left:0; border-top:0; }
+  canvas { width:100%; height:100%; display:block; }
+
+  #cap { min-height:46px; margin:14px 0 8px; font-size:15px; text-align:center; letter-spacing:.05em;
+         max-width:92vw; color:var(--dim); }
+  #cap b { color:var(--accent); font-weight:normal; text-shadow:0 0 10px rgba(0,229,255,.6); }
+
+  .controls { display:flex; gap:10px 14px; align-items:center; flex-wrap:wrap; justify-content:center; max-width:92vw; }
+  button { background:transparent; color:var(--accent); border:1px solid var(--accent); padding:9px 14px;
+           font:13px var(--font-ui); letter-spacing:.12em; text-transform:uppercase; cursor:pointer;
+           clip-path:polygon(8px 0,100% 0,100% calc(100% - 8px),calc(100% - 8px) 100%,0 100%,0 8px); }
+  button:hover  { background:rgba(0,229,255,.12); box-shadow:0 0 14px rgba(0,229,255,.35); }
+  button:active { transform:scale(.97); }
+  label { color:var(--dim); font-size:13px; letter-spacing:.08em; display:flex; gap:8px; align-items:center; }
+  label b { color:var(--accent); font-weight:normal; min-width:1.8em; }
+  input[type=range] { width:100px; accent-color:var(--accent); }
+</style>
+</head>
+<body>
+
+<h1>a² − b² = (a − b)(a + b)</h1>
+<p class="sub">CUT THE L-SHAPE, TURN ONE PIECE, GET A RECTANGLE</p>
+
+<div id="hud"><span>a² − b² <b id="hudA"></b></span><span>(a−b)(a+b) <b id="hudB"></b></span></div>
+<div class="screen"><canvas id="c"></canvas></div>
+<div id="cap"></div>
+
+<div class="controls">
+  <button id="play">Pause</button>
+  <button id="restart">Restart</button>
+  <label>a <input id="a" type="range" min="3" max="9" step="1" value="7"><b id="av"></b></label>
+  <label>b <input id="b" type="range" min="1" max="8" step="1" value="3"><b id="bv"></b></label>
+</div>
+
+<script>
+/* =====================================================================
+   THE IDEA
+   Take a square of side a and cut a smaller square of side b out of
+   one corner. What is left is an L-shape with area a² − b².
+   Cut the L into two rectangles. Turn the small one a quarter turn and
+   place it under the big one. The two pieces now form one rectangle that
+   is (a − b) wide and (a + b) tall.
+        a² − b² = (a − b)(a + b)
+   ===================================================================== */
+
+/* ---------------------------------------------------------------------
+   BOILERPLATE (same in every animation): canvas, colours, drawing helpers,
+   and a clock `T` that counts seconds. You can skip to THE ANIMATION below.
+   --------------------------------------------------------------------- */
+const canvas = document.getElementById('c');
+const ctx    = canvas.getContext('2d');
+const css    = getComputedStyle(document.documentElement);
+const HUE    = +css.getPropertyValue('--accent-h') || 186;
+const LINE   = (css.getPropertyValue('--line') || '#12303d').trim();
+const FONT   = (css.getPropertyValue('--font-ui') || 'monospace').trim();
+const TAU    = Math.PI * 2;
+const hsla   = (l, a = 1) => `hsla(${HUE} 100% ${l}% / ${a})`;   // one hue, any brightness
+const clamp  = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+const lerp   = (a, b, t) => a + (b - a) * t;
+const ease   = t => t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;   // smooth in-out
+
+const DURATION = 8;   // seconds in one loop
+const HOLD     = 0;       // extra seconds to rest at the end before looping
+let T = 0, playing = true;       // T = seconds since the loop started
+
+const seg   = (a, b) => ease(clamp((T - a) / (b - a)));    // eased 0..1 progress between seconds a and b
+const lin   = (a, b) => clamp((T - a) / (b - a));           // same, but not eased
+/* swing(): 0 -> 1 -> 0 over one DURATION, resting a little at each end. */
+function swing(hold = 0.15) {
+  const m = (T % DURATION) / DURATION, w = m < .5 ? m * 2 : 2 - m * 2;
+  return ease(clamp((w - hold) / (1 - 2 * hold)));
+}
+
+const hudA = document.getElementById('hudA'), hudB = document.getElementById('hudB'), capEl = document.getElementById('cap');
+const setHud = (a, b) => { hudA.textContent = a; hudB.textContent = b; };
+const setCap = html => { if (capEl._h !== html) { capEl.innerHTML = html; capEl._h = html; } };
+
+function glow(l, blur = 10) { ctx.shadowColor = hsla(l); ctx.shadowBlur = blur; }
+function path(pts) { ctx.beginPath(); pts.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])); ctx.closePath(); }
+/* neon(): fill + glowing outline of the current path. */
+function neon(l, fill = .2, w = 1.5, blur = 10) {
+  ctx.fillStyle = hsla(l, fill); ctx.strokeStyle = hsla(l); ctx.lineWidth = w;
+  glow(l, blur); ctx.fill(); ctx.stroke(); ctx.shadowBlur = 0;
+}
+function line(x1, y1, x2, y2, l = 60, a = 1, w = 1.5, blur = 6) {
+  ctx.strokeStyle = hsla(l, a); ctx.lineWidth = w; glow(l, blur);
+  ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); ctx.shadowBlur = 0;
+}
+function dot(x, y, r = 4.5, l = 92) {
+  glow(70, 16); ctx.fillStyle = hsla(l); ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fill(); ctx.shadowBlur = 0;
+}
+function label(txt, x, y, size = 14, a = 1, l = 90) {
+  ctx.globalAlpha = a; ctx.fillStyle = hsla(l); ctx.font = `${size}px ${FONT}`;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(txt, x, y); ctx.globalAlpha = 1;
+}
+
+/* Sliders: bind('id', fn, fmt) calls fn(value) now and whenever the slider moves, then restarts the loop. */
+function restart() { T = 0; }
+function bind(id, fn, fmt = String) {
+  const el = document.getElementById(id), out = document.getElementById(id + 'v');
+  const f = () => { out.textContent = fmt(+el.value); fn(+el.value); };
+  el.oninput = () => { f(); restart(); };
+  f();
+}
+
+/* ---------------------------------------------------------------------
+   THE ANIMATION
+   --------------------------------------------------------------------- */
+let A = 7, B = 3;
+const bEl = document.getElementById('b'), bOut = document.getElementById('bv');
+const keepBsmall = () => { if (B >= A) B = A - 1; bEl.value = B; bOut.textContent = B; };
+bind('a', v => { A = v; keepBsmall(); });                  // b must stay smaller than a
+bind('b', v => { B = v; keepBsmall(); });
+
+function draw(S) {
+  const k = S * 0.6 / (A + B), ox = S / 2 - A * k / 2, oy = S / 2 - (A + B) * k / 2, u = swing(0.18);
+  const X = x => ox + x * k, Y = y => oy + y * k;
+
+  // the original a x a square, with the b x b corner we take away
+  ctx.setLineDash([4, 5]); ctx.lineWidth = 1;
+  ctx.strokeStyle = LINE; ctx.strokeRect(X(0), Y(0), A * k, A * k);
+  ctx.strokeStyle = hsla(50, .55 * (1 - u)); ctx.strokeRect(X(A - B), Y(A - B), B * k, B * k);
+  ctx.setLineDash([]);
+
+  // piece 1: the tall strip stays put
+  ctx.beginPath(); ctx.rect(X(0) + 1, Y(0) + 1, (A - B) * k - 2, A * k - 2); neon(52, .26, 1.4, 9);
+
+  // piece 2: starts top right, turns a quarter turn and slides under piece 1
+  const cx = lerp(A - B / 2, (A - B) / 2, u), cy = lerp((A - B) / 2, A + B / 2, u);
+  ctx.save(); ctx.translate(X(cx), Y(cy)); ctx.rotate(u * Math.PI / 2);
+  ctx.beginPath(); ctx.rect(-B * k / 2 + 1, -(A - B) * k / 2 + 1, B * k - 2, (A - B) * k - 2); neon(76, .3, 1.4, 9);
+  ctx.restore();
+
+  label('a', X(A / 2), oy - 14, 15, 1 - u);
+  label('a − b', X((A - B) / 2), oy - 14, 15, u);
+  label('a + b', X(A - B) + 34, Y((A + B) / 2), 15, u);
+  setHud(A * A - B * B, `${A - B} × ${A + B} = ${(A - B) * (A + B)}`);
+  setCap(u < 0.2 ? 'Take a square of side <b>a</b> and remove a corner square <b>b²</b>. What is left is <b>a² − b²</b>.'
+       : 'Cut the L, turn one piece, and it becomes a rectangle: <b>(a − b) × (a + b)</b>.');
+}
+
+/* ---------------------------------------------------------------------
+   LOOP + BUTTONS (same in every animation)
+   --------------------------------------------------------------------- */
+let SZ = 460;
+function resize() {
+  const dpr = window.devicePixelRatio || 1;
+  SZ = canvas.getBoundingClientRect().width;
+  canvas.width = canvas.height = Math.round(SZ * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  if (playing) { T += dt; if (T > DURATION + HOLD) T = 0; }
+  ctx.clearRect(0, 0, SZ, SZ);
+  draw(SZ);
+  ctx.shadowBlur = 0; ctx.globalAlpha = 1;
+  requestAnimationFrame(frame);
+}
+document.getElementById('play').onclick = () => {
+  playing = !playing;
+  document.getElementById('play').textContent = playing ? 'Pause' : 'Play';
+};
+document.getElementById('restart').onclick = () => { restart(); if (!playing) document.getElementById('play').click(); };
+
+// Handy for screenshots: open index.html#t=3.5 to freeze the animation at 3.5 seconds.
+const hashT = location.hash.match(/t=([\d.]+)/);
+if (hashT) { T = +hashT[1]; playing = false; document.getElementById('play').textContent = 'Play'; }
+
+window.addEventListener('resize', resize);
+resize();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
