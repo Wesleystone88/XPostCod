@@ -14,7 +14,6 @@ https://raw.githubusercontent.com/Wesleystone88/XPostCod/main/videos/fold-to-the
 https://raw.githubusercontent.com/Wesleystone88/XPostCod/main/videos/fourier-circles.mp4
 https://raw.githubusercontent.com/Wesleystone88/XPostCod/main/videos/geometric-series.mp4
 https://raw.githubusercontent.com/Wesleystone88/XPostCod/main/videos/integral-area.mp4
-https://raw.githubusercontent.com/Wesleystone88/XPostCod/main/videos/lean-six-of-thirteen.mp4
 https://raw.githubusercontent.com/Wesleystone88/XPostCod/main/videos/lissajous.mp4
 https://raw.githubusercontent.com/Wesleystone88/XPostCod/main/videos/loop-receipts.mp4
 https://raw.githubusercontent.com/Wesleystone88/XPostCod/main/videos/moire-ripples.mp4
