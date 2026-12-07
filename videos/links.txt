@@ -15,16 +15,12 @@ https://raw.githubusercontent.com/Wesleystone88/XPostCod/main/videos/fourier-cir
 https://raw.githubusercontent.com/Wesleystone88/XPostCod/main/videos/geometric-series.mp4
 https://raw.githubusercontent.com/Wesleystone88/XPostCod/main/videos/integral-area.mp4
 https://raw.githubusercontent.com/Wesleystone88/XPostCod/main/videos/lissajous.mp4
-https://raw.githubusercontent.com/Wesleystone88/XPostCod/main/videos/loop-receipts.mp4
 https://raw.githubusercontent.com/Wesleystone88/XPostCod/main/videos/moire-ripples.mp4
-https://raw.githubusercontent.com/Wesleystone88/XPostCod/main/videos/odd-ladder.mp4
 https://raw.githubusercontent.com/Wesleystone88/XPostCod/main/videos/odd-squares.mp4
 https://raw.githubusercontent.com/Wesleystone88/XPostCod/main/videos/pascal-pi.mp4
 https://raw.githubusercontent.com/Wesleystone88/XPostCod/main/videos/phantom-traffic-jam.mp4
 https://raw.githubusercontent.com/Wesleystone88/XPostCod/main/videos/pythagorean-theorem.mp4
-https://raw.githubusercontent.com/Wesleystone88/XPostCod/main/videos/quiet-radios.mp4
 https://raw.githubusercontent.com/Wesleystone88/XPostCod/main/videos/reuleaux-triangle.mp4
-https://raw.githubusercontent.com/Wesleystone88/XPostCod/main/videos/rh-three-pieces.mp4
 https://raw.githubusercontent.com/Wesleystone88/XPostCod/main/videos/riffle-shuffle.mp4
 https://raw.githubusercontent.com/Wesleystone88/XPostCod/main/videos/spirograph.mp4
 https://raw.githubusercontent.com/Wesleystone88/XPostCod/main/videos/sqrt-balance.mp4
